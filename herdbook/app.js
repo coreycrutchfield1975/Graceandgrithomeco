@@ -1218,8 +1218,8 @@ function ticketCard(x) {
 }
 function ticketLineHtml(l, n) {
   const id = l.id || uid(), f = k => `tl-${k}-${id}`;
-  const animals = S.animals.filter(a => a.status === 'Active' || a.id === l.animalId).sort((a, b) => a.tag.localeCompare(b.tag, undefined, {numeric: true}));
-  const mothers = S.animals.filter(a => a.type === 'Cow' || a.type === 'Heifer' || a.id === damOf(l)).sort((a, b) => a.tag.localeCompare(b.tag, undefined, {numeric: true}));
+  const animals = S.animals.filter(a => (a.status === 'Active' && inFilter(a)) || a.id === l.animalId).sort((a, b) => a.tag.localeCompare(b.tag, undefined, {numeric: true}));
+  const mothers = S.animals.filter(a => ((a.type === 'Cow' || a.type === 'Heifer') && inFilter(a)) || a.id === damOf(l)).sort((a, b) => a.tag.localeCompare(b.tag, undefined, {numeric: true}));
   return `<fieldset class="tline" data-id="${id}">
     <legend>Animal or lot <span class="ln">${n}</span></legend>
     <button type="button" class="btn ghost small danger tl-remove" aria-label="Remove line ${n}">Remove</button>
