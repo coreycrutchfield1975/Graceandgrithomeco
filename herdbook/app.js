@@ -48,14 +48,15 @@ function blank() {
     ],
     beef: {live: 1200, hangPct: 60, yieldPct: 62, price: 4.00, killFee: 100, cutWrap: 1.00, customerPaysProcessing: true,
            finishDays: 0, feedPerDay: 0, otherCost: 0, barnPrice: 0, barnCommissionPct: 3, barnTrucking: 0},
-    bid: {buyWt: 500, sellWt: 650, sellPrice: 0, days: 60, feedPerDay: 1.5, trucking: 15, commissionPct: 3, deathPct: 1, target: 50}
+    bid: {buyWt: 500, sellWt: 650, sellPrice: 0, days: 60, feedPerDay: 1.5, trucking: 15, commissionPct: 3, deathPct: 1, target: 50},
+    est: {from: '', type: 'Cow', weight: '', age: '', preg: 'Open', grade: 'Boner', head: 1}
   };
 }
 // fills in anything a saved book is missing and brings old records up to date
 function normalize(s) {
   const b = blank();
   if (s.settings && s.settings.farmName === 'Herd Book') s.settings.farmName = b.settings.farmName;
-  const out = {...b, ...s, settings: {...b.settings, ...s.settings}, beef: {...b.beef, ...s.beef}, bid: {...b.bid, ...s.bid}};
+  const out = {...b, ...s, settings: {...b.settings, ...s.settings}, beef: {...b.beef, ...s.beef}, bid: {...b.bid, ...s.bid}, est: {...b.est, ...s.est}};
   out.settings.barnRates = {...b.settings.barnRates, ...(out.settings.barnRates || {})};
   // a sale used to be one line with a lump of fees; now it is a ticket with a line per animal or lot
   out.sales.forEach(x => {
@@ -208,7 +209,7 @@ async function useFolder(h) {
     const other = JSON.parse(await (await fh.getFile()).text());
     if (other && other.version === 1 && (other.savedAt || '') > (S.savedAt || '') &&
         confirm('The folder has a newer copy of the herd book (saved ' + new Date(other.savedAt).toLocaleString() + '). Use it on this computer?')) {
-      const b = blank(); S = {...b, ...other, settings: {...b.settings, ...other.settings}, beef: {...b.beef, ...other.beef}, bid: {...b.bid, ...other.bid}};
+      const b = blank(); S = {...b, ...other, settings: {...b.settings, ...other.settings}, beef: {...b.beef, ...other.beef}, bid: {...b.bid, ...other.bid}, est: {...b.est, ...other.est}};
       localStorage.setItem(KEY, JSON.stringify(S));
     }
   } catch (e) { /* first time: the file is created on the next save */ }
@@ -299,7 +300,10 @@ const EXP_CATS = ['Feed & grain', 'Hay', 'Mineral & salt', 'Medicine & vaccine',
 const MARKET_CLASSES = [
   'Feeder steers 300–400 lb', 'Feeder steers 400–500 lb', 'Feeder steers 500–600 lb', 'Feeder steers 600–700 lb', 'Feeder steers 700–800 lb', 'Feeder steers 800 lb+',
   'Feeder heifers 300–400 lb', 'Feeder heifers 400–500 lb', 'Feeder heifers 500–600 lb', 'Feeder heifers 600–700 lb', 'Feeder heifers 700–800 lb',
+  'Feeder bulls 300–400 lb', 'Feeder bulls 400–500 lb', 'Feeder bulls 500–600 lb', 'Feeder bulls 600–700 lb', 'Feeder bulls 700–800 lb', 'Feeder bulls 800 lb+',
   'Slaughter cows – Breaker', 'Slaughter cows – Boner', 'Slaughter cows – Lean', 'Slaughter bulls',
+  'Bred cows 2–8 yrs, T1 (per head)', 'Bred cows 2–8 yrs, T2 (per head)', 'Bred cows 2–8 yrs, T3 (per head)',
+  'Bred cows over 8 yrs, T1 (per head)', 'Bred cows over 8 yrs, T2 (per head)', 'Bred cows over 8 yrs, T3 (per head)',
   'Bred cows (per head)', 'Cow-calf pairs (per head)'];
 const perHeadClass = c => /per head/.test(c);
 
@@ -658,7 +662,7 @@ function render() {
   $('view').setAttribute('aria-labelledby', 'tab-' + tab);
   if (tab === 'market') drawChart();
   if (tab === 'direct') calcBeef();
-  if (tab === 'market') calcBid();
+  if (tab === 'market') { calcBid(); calcEst(); }
   saveLine();
 }
 
@@ -989,6 +993,7 @@ const VIEWS = {
         <button type="button" class="btn ghost" id="enterWeek">Enter a sale’s prices</button>
         <a class="btn ghost" href="${MMN}" target="_blank" rel="noopener">All USDA market reports</a>
       </div>
+      ${estPanel()}
       ${classes.length ? `<section class="panel" style="margin-bottom:18px"><h4>Price history
         <select class="search" id="mktClass" aria-label="Class to chart" style="margin-left:auto;font:600 .9rem var(--ui)">${classes.map(c => `<option${c === pick ? ' selected' : ''}>${esc(c)}</option>`).join('')}</select></h4>
         <svg class="chart" id="mktChart" viewBox="0 0 720 240" role="img" aria-label="Price history for ${esc(pick)}"></svg></section>` : ''}
@@ -1093,6 +1098,119 @@ function drawChart() {
     + `<path d="${line}" fill="none" stroke="#5b7a35" stroke-width="2.5" stroke-linejoin="round"/>`
     + pts.map((p, i) => `<circle cx="${X(xs[i])}" cy="${Y(ys[i])}" r="${i === pts.length - 1 ? 5 : 3}" fill="${i === pts.length - 1 ? '#e2a743' : '#5b7a35'}"><title>${esc(fmtDate(p.date) + ': ' + money(ys[i]))}</title></circle>`).join('')
     + `<text x="${X(xs[xs.length - 1]) - 8}" y="${Y(ys[ys.length - 1]) - 10}" text-anchor="end" font-size="13" font-weight="700" fill="#24391f">${esc(money(ys[ys.length - 1]))}</text>`;
+}
+/* ------------------------------------------------------------ sale estimate: what will this animal bring at Farmington? */
+const EST_PREG = [['Open', 'Open (not bred)'], ['T1', 'Bred – T1 (0–3 months)'], ['T2', 'Bred – T2 (4–6 months)'], ['T3', 'Bred – T3 (7–9 months)'], ['Bred', 'Bred – not sure how far']];
+const EST_GRADES = [['Breaker', 'Breaker (fleshy, fat)'], ['Boner', 'Boner (average flesh)'], ['Lean', 'Lean (thin)']];
+const isFarmington = r => !r.barn || /farmington/i.test(r.barn) || r.barn === S.settings.saleBarn;
+// the weight range a market class covers, e.g. "Feeder steers 500–600 lb" → [500, 600]; "800 lb+" → [800, ∞]
+function classRange(c) {
+  let m = /(\d+)–(\d+) lb/.exec(c); if (m) return [+m[1], +m[2]];
+  m = /(\d+) lb\+/.exec(c); return m ? [+m[1], Infinity] : null;
+}
+// feeder classes of one kind, closest weight range first
+function byWeight(prefix, w) {
+  const dist = c => { const r = classRange(c); return w < r[0] ? r[0] - w : (w >= r[1] ? w - r[1] + 1 : 0); };
+  return MARKET_CLASSES.filter(c => c.startsWith(prefix) && classRange(c)).sort((a, b) => dist(a) - dist(b));
+}
+// which report classes fit the animal, best fit first, and how the book got there
+function estClasses(e) {
+  const w = num(e.weight) || 0, age = num(e.age), bred = (e.type === 'Cow' || e.type === 'Heifer') && e.preg && e.preg !== 'Open';
+  if (bred) {
+    const old = age != null && age > 8, band = old ? 'over 8 yrs' : '2–8 yrs', other = old ? '2–8 yrs' : 'over 8 yrs';
+    const stages = ['T1', 'T2', 'T3'].includes(e.preg) ? [e.preg, ...['T2', 'T3', 'T1'].filter(t => t !== e.preg)] : ['T2', 'T3', 'T1'];
+    const list = stages.map(t => `Bred cows ${band}, ${t} (per head)`).concat([`Bred cows ${other}, ${stages[0]} (per head)`, 'Bred cows (per head)']);
+    const why = `Bred ${e.type === 'Heifer' ? 'heifer' : 'cow'}, ${band}${age == null ? ' (age not entered, so 2–8 assumed)' : ''}, ${['T1', 'T2', 'T3'].includes(e.preg) ? e.preg : 'stage not known'} — Farmington sells these by the head.`;
+    return {list, why};
+  }
+  if (e.type === 'Steer') return {list: byWeight('Feeder steers', w), why: 'Feeder steer, priced by weight.'};
+  if (e.type === 'Heifer') return {list: byWeight('Feeder heifers', w), why: 'Open heifer, priced as a feeder heifer by weight.'};
+  if (e.type === 'Bull') {
+    const mature = (age != null && age >= 2) || w >= 1000;
+    return mature ? {list: ['Slaughter bulls'], why: 'Grown bull (2 years or older, or 1,000 lb and up), priced as a slaughter bull.'}
+                  : {list: byWeight('Feeder bulls', w), why: 'Young bull, priced as a feeder bull by weight.'};
+  }
+  const g = ['Breaker', 'Boner', 'Lean'].includes(e.grade) ? e.grade : 'Boner';
+  return {list: ['Slaughter cows – ' + g, 'Slaughter cows – Boner', 'Slaughter cows – Breaker', 'Slaughter cows – Lean'].filter((c, i, a) => a.indexOf(c) === i),
+          why: `Open cow, priced as a ${g.toLowerCase()} slaughter cow.`};
+}
+// the price to use: the latest Farmington sale that has any fitting class; failing that, the most recent price for one
+function estPrice(list) {
+  const rows = S.market.filter(r => isFarmington(r) && num(r.price) != null);
+  if (!rows.length) return {none: true};
+  const latest = rows.reduce((m, r) => r.date > m ? r.date : m, '');
+  for (const c of list) { const r = rows.find(x => x.date === latest && x.cls === c); if (r) return {row: r, latest, onLatest: true}; }
+  const older = rows.filter(r => list.includes(r.cls)).sort((a, b) => a.date < b.date ? 1 : (a.date > b.date ? -1 : list.indexOf(a.cls) - list.indexOf(b.cls)));
+  return older.length ? {row: older[0], latest, onLatest: false} : {latest, missing: true};
+}
+// pre-fill the estimate from an animal in the herd
+function estFromAnimal(id) {
+  const e = S.est; e.from = id; const a = animal(id); if (!a) return;
+  e.type = a.type === 'Calf' ? (a.sex === 'Heifer calf' ? 'Heifer' : a.sex === 'Bull calf' ? 'Bull' : 'Steer') : a.type;
+  if (a.birthDate) e.age = String(Math.round(daysFrom(a.birthDate, today()) / 365.25 * 10) / 10);
+  else if (a.birthYear) e.age = String(new Date().getFullYear() - Number(a.birthYear));
+  if (e.type === 'Cow' || e.type === 'Heifer') {
+    // bred (or with the bull and not checked open yet): the stage comes from the breeding date
+    const b = currentBreeding(a.id), d = b ? daysFrom(b.date, today()) : null;
+    e.preg = !b ? 'Open' : d == null ? 'Bred' : d < 95 ? 'T1' : d < 190 ? 'T2' : 'T3';
+  }
+}
+function estPanel() {
+  const e = S.est;
+  const herd = S.animals.filter(a => a.status === 'Active' && inFilter(a)).sort((a, b) => a.tag.localeCompare(b.tag, undefined, {numeric: true}));
+  const sel = (k, label, opts, hint) => `<div class="field" id="estf-${k}"><label for="est-${k}">${esc(label)}</label><select id="est-${k}" data-est="${k}">${opts.map(([v, l]) => `<option value="${esc(v)}"${String(e[k]) === v ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select>${hint ? `<span class="hint">${esc(hint)}</span>` : ''}</div>`;
+  const inp = (k, label, hint) => `<div class="field"><label for="est-${k}">${esc(label)}</label><input type="text" inputmode="decimal" id="est-${k}" data-est="${k}" value="${esc(e[k])}">${hint ? `<span class="hint">${esc(hint)}</span>` : ''}</div>`;
+  return `<div class="calc" style="margin-bottom:22px">
+    <section class="panel"><h4>What will it bring?</h4>
+      ${herd.length ? sel('from', 'Start from an animal in the herd (optional)', [['', '— type it in —']].concat(herd.map(a => [a.id, a.tag + ' · ' + a.type + (ageText(a) ? ' · ' + ageText(a) : '')])), 'Fills in type, age and pregnancy from her records.') : ''}
+      ${sel('type', 'Type', [['Cow', 'Cow'], ['Heifer', 'Heifer'], ['Bull', 'Bull'], ['Steer', 'Steer']])}
+      <div class="row2">${inp('weight', 'About how much does it weigh? (lb)')}${inp('age', 'About how old? (years)', 'A 6-month calf is 0.5')}</div>
+      ${sel('preg', 'Pregnancy', EST_PREG)}
+      ${sel('grade', 'Flesh (open cows)', EST_GRADES, 'How the barn would grade her if she sells as a slaughter cow.')}
+      ${inp('head', 'How many like this?')}
+    </section>
+    <section class="panel" aria-live="polite" id="estOut"></section>
+  </div>`;
+}
+function refreshEst() {
+  const e = S.est;
+  ['type', 'preg', 'grade'].forEach(k => { const n = $('est-' + k); if (n) n.value = e[k]; });
+  ['weight', 'age'].forEach(k => { const n = $('est-' + k); if (n && n.value !== String(e[k])) n.value = e[k]; });
+  calcEst();
+}
+function calcEst() {
+  const out = $('estOut'); if (!out) return;
+  const e = S.est, female = e.type === 'Cow' || e.type === 'Heifer';
+  const show = (k, on) => { const n = $('estf-' + k); if (n) n.hidden = !on; };
+  show('preg', female); show('grade', e.type === 'Cow' && (!e.preg || e.preg === 'Open'));
+  const w = num(e.weight), head = Math.max(1, Math.round(num(e.head) || 1));
+  const {list, why} = estClasses({...e, preg: female ? e.preg : 'Open'});
+  const bredSale = list.length && perHeadClass(list[0]);
+  if (!bredSale && !w) { out.innerHTML = '<h4>Estimated sale price</h4><p class="empty">Enter about how much it weighs.</p>'; return; }
+  const p = estPrice(list);
+  if (p.none) { out.innerHTML = `<h4>Estimated sale price</h4><p class="empty">No Farmington prices in the book yet. Open this week’s report, then select “Enter a sale’s prices” and fill in the classes you follow.</p>`; return; }
+  if (p.missing) { out.innerHTML = `<h4>Estimated sale price</h4><p class="empty">The book has no Farmington price for <b>${esc(list[0])}</b> yet. ${esc(why)} Add it with “Enter a sale’s prices” from the latest report (${esc(fmtDate(p.latest))}).</p>`; return; }
+  const r = p.row, price = num(r.price), perHead = perHeadClass(r.cls);
+  const desc = e.type === 'Cow' ? 'Cow' : e.type === 'Heifer' ? 'Heifer' : e.type;
+  const line = {head, weight: w ? w * head : '', price, per: perHead ? 'head' : 'cwt', desc};
+  const gross = lineAmount(line), ch = barnCharges([line]), fees = r2(sum(Object.values(ch), v => v)), net = r2(gross - fees);
+  const notes = [];
+  if (r.cls !== list[0]) notes.push(`No ${list[0].replace(' (per head)', '')} sold${p.onLatest ? ' that day' : ''}, so this uses the closest class the book has: <b>${esc(r.cls)}</b>.`);
+  const rg = !perHead && w && classRange(r.cls), off = rg ? (w < rg[0] ? rg[0] - w : w > rg[1] ? w - rg[1] : 0) : 0;
+  if (off >= 100) notes.push(`<b>Heads up:</b> this animal is about ${whole(off)} lb outside that class, and lighter cattle bring more per cwt than heavier ones, so treat this number loosely.`);
+  if (!p.onLatest) notes.push(`This class wasn’t in the latest Farmington prices you entered (${esc(fmtDate(p.latest))}); the price is from ${esc(fmtDate(r.date))}.`);
+  if (perHead && w && num(r.avgWeight)) notes.push(`That price was for an animal of about ${whole(num(r.avgWeight))} lb; a heavier or lighter one will bring more or less.`);
+  if (e.type === 'Bull' && w && w >= 1000 && num(e.age) != null && num(e.age) < 2) notes.push('Over 1,000 lb, so priced as a slaughter bull even though he’s young.');
+  out.innerHTML = `<h4>Estimated sale price</h4>
+    <div class="result-big">${money(gross, false)}</div>
+    <p style="margin:6px 0 14px;font-weight:600">${head > 1 ? `${head} head · ${money(gross / head, false)} each · ` : ''}${perHead ? money(price) + ' a head' : `${whole(w)} lb × ${money(price)}/cwt`}</p>
+    <ul class="list">
+      <li><span class="what">Report price used</span><span>${esc(r.cls)}: ${money(price)}${perHead ? ' /hd' : ' /cwt'}</span></li>
+      <li><span class="what">From the sale on</span><span>${esc(fmtDate(r.date))}${r.barn ? ' · ' + esc(r.barn) : ''}</span></li>
+      <li><span>Barn charges (commission, insurance, yardage, vet…)</span><span>−${money(fees)}</span></li>
+      <li><span class="what">Check after charges, about</span><span><b>${money(net, false)}</b></span></li>
+    </ul>
+    <p class="note">${esc(why)} ${notes.join(' ')} Barn charges use the rates in Settings &amp; data. This is an estimate: flesh, color, horns and how many buyers show up all move the price.</p>`;
 }
 function calcBid() {
   const out = $('bidOut'); if (!out) return;
@@ -1491,6 +1609,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const t = e.target;
     if (t.classList.contains('search') && t.type === 'search') { searches[t.id] = t.value; const pos = t.selectionStart; render(); const n = $(t.id); if (n) { n.focus(); n.setSelectionRange(pos, pos); } return; }
     if (t.dataset.bid) { S.bid[t.dataset.bid] = t.value; save(true); calcBid(); return; }
+    if (t.dataset.est && t.tagName !== 'SELECT') { S.est[t.dataset.est] = t.value; save(true); calcEst(); return; }
     if (t.dataset.beef) { S.beef[t.dataset.beef] = t.type === 'checkbox' ? t.checked : t.value; save(true); calcBeef(); return; }
     if (t.dataset.set) { const k = t.dataset.set; S.settings[k] = (k === 'gestation' || k === 'mileRate') ? (num(t.value) ?? t.value) : t.value; save(true); $('bookTitle').textContent = S.settings.farmName || "Michelle’s Herd Book"; return; }
     if (t.dataset.rate) { S.settings.barnRates[t.dataset.rate] = num(t.value) ?? t.value; save(true); return; }
@@ -1502,6 +1621,10 @@ document.addEventListener('DOMContentLoaded', () => {
     else if (t.id === 'mktClass') { searches.mktClass = t.value; drawChart(); }
     else if (t.id === 'imp-sheet') showImport(t.value);
     else if (t.dataset.beef && t.type === 'checkbox') { S.beef[t.dataset.beef] = t.checked; save(true); calcBeef(); }
+    else if (t.dataset.est && t.tagName === 'SELECT') {
+      if (t.dataset.est === 'from') estFromAnimal(t.value); else S.est[t.dataset.est] = t.value;
+      save(true); refreshEst();
+    }
   });
 
   // reconnect a remembered folder silently when the browser still allows it
