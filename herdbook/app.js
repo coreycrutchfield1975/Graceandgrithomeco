@@ -83,7 +83,9 @@ function load() {
 let S = load();
 let cloudPin = localStorage.getItem(PIN_KEY) || '';
 let cloudTimer = 0, cloudBusy = false, cloudOnline = false;
-let ownerFilter = 'all';
+let ownerFilter = 'all', pickedHerd = false;
+// the herd the book opens on: Crutchfield's Farm (any herd named Crutchfield), else the first herd
+function homeHerd() { const o = owners(); const c = o.find(x => /crutchfield/i.test(x.name)) || o[0]; return c ? c.id : 'all'; }
 
 /* ------------------------------------------------------------ cloud sync (Supabase) */
 // Same project as the gallery; one JSON blob per PIN, no auth account needed.
@@ -153,6 +155,7 @@ async function cloudInit() {
   if (cloud && cloud.data && cloud.data.savedAt && (!S.savedAt || cloud.data.savedAt > S.savedAt)) {
     S = normalize(cloud.data);
     save(true);
+    if (!pickedHerd && $('book').open) ownerFilter = homeHerd();
     render();
   }
 }
@@ -1563,7 +1566,7 @@ function renderGlance() {
 }
 
 /* ------------------------------------------------------------ events */
-function openBook() { const d = $('book'); if (!d.open) d.showModal(); render(); $('view').focus(); }
+function openBook() { const d = $('book'); if (!d.open) { if (!pickedHerd) ownerFilter = homeHerd(); d.showModal(); } render(); $('view').focus(); }
 document.addEventListener('DOMContentLoaded', () => {
   renderGlance();
   $('openBook').addEventListener('click', openBook);
@@ -1585,7 +1588,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const i = TABS.findIndex(t => t[0] === tab), j = (i + (e.key === 'ArrowRight' ? 1 : TABS.length - 1)) % TABS.length;
     tab = TABS[j][0]; render(); $('tab-' + tab).focus();
   });
-  $('ownerSwitch').addEventListener('click', e => { const b = e.target.closest('[data-owner]'); if (!b) return; ownerFilter = b.dataset.owner; render(); });
+  $('ownerSwitch').addEventListener('click', e => { const b = e.target.closest('[data-owner]'); if (!b) return; ownerFilter = b.dataset.owner; pickedHerd = true; render(); });
 
   const view = $('view');
   view.addEventListener('click', e => {
